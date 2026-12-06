@@ -39,30 +39,47 @@ function UnitGetTotalHealAbsorbs(unit) -- there is nothing like this in the WotL
 	return;
 end
 
+local function UFLFinite(value)
+	return type(value) == "number" and value == value and value > -math.huge and value < math.huge;
+end
+
+local function UFLHideFill(bar, previousTexture)
+	bar:Hide();
+	if ( bar.overlay ) then bar.overlay:Hide(); end
+	return previousTexture;
+end
+
 local function UnitFrameUtil_UpdateFillBarBase(frame, realbar, previousTexture, bar, amount, barOffsetXPercent)
-	if ( amount == 0 ) then
-		bar:Hide();
-		if ( bar.overlay ) then
-			bar.overlay:Hide();
-		end
-		return previousTexture;
-	end
-	local barOffsetX = 0;
-	if ( barOffsetXPercent ) then
-		local realbarSizeX = realbar:GetWidth();
-		barOffsetX = realbarSizeX * barOffsetXPercent;
-	end
-	bar:SetPoint("TOPLEFT", previousTexture, "TOPRIGHT", barOffsetX, 0);
-	bar:SetPoint("BOTTOMLEFT", previousTexture, "BOTTOMRIGHT", barOffsetX, 0);
 	local totalWidth, totalHeight = realbar:GetSize();
 	local _, totalMax = realbar:GetMinMaxValues();
-	local barSize = (amount / totalMax) * totalWidth;
+	if ( not UFLFinite(amount) or amount <= 0 or not UFLFinite(totalMax) or totalMax <= 0
+		or not UFLFinite(totalWidth) or totalWidth <= 0 or not UFLFinite(totalHeight) or totalHeight <= 0 ) then
+		return UFLHideFill(bar, previousTexture);
+	end
+	local offset = barOffsetXPercent or 0;
+	if ( not UFLFinite(offset) ) then return UFLHideFill(bar, previousTexture); end
+	-- Prediction fills occupy at most the underlying health/power bar.
+	local barSize = (math.min(amount, totalMax) / totalMax) * totalWidth;
+	local barOffsetX = totalWidth * offset;
+	if ( not UFLFinite(barSize) or not UFLFinite(barOffsetX) ) then return UFLHideFill(bar, previousTexture); end
+	bar:SetPoint("TOPLEFT", previousTexture, "TOPRIGHT", barOffsetX, 0);
+	bar:SetPoint("BOTTOMLEFT", previousTexture, "BOTTOMRIGHT", barOffsetX, 0);
 	bar:SetWidth(barSize);
 	bar:Show();
-
 	if ( bar.overlay ) then
-		bar.overlay:SetTexCoord(0, barSize / bar.overlay.tileSize, 0, totalHeight / bar.overlay.tileSize);
-		bar.overlay:Show();
+		local tileSize = bar.overlay.tileSize;
+		if ( UFLFinite(tileSize) and tileSize > 0 ) then
+			local u, v = barSize / tileSize, totalHeight / tileSize;
+			-- Repeating textures intentionally use coordinates above 1. Do not
+			-- clamp them to 0..1. The C API remains the final range authority.
+			if ( UFLFinite(u) and UFLFinite(v) and pcall(bar.overlay.SetTexCoord, bar.overlay, 0, u, 0, v) ) then
+				bar.overlay:Show();
+			else
+				bar.overlay:Hide();
+			end
+		else
+			bar.overlay:Hide();
+		end
 	end
 	return bar;
 end
